@@ -1,0 +1,45 @@
+# ROS/catkin and colcon generated output
+build/
+devel/
+install/
+log/
+logs/
+.catkin_tools/
+
+# Experiment outputs: retained outside this repository
+*.bag
+*.bag.active
+*.pcd
+*.ply
+*.las
+*.db3
+*.mcap
+*.ulg
+*.mavlink
+
+# Python and temporary files
+__pycache__/
+*.py[cod]
+*.so
+*.swp
+*.swo
+*~
+.pytest_cache/
+
+# Editors and OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets and machine-local configuration
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*
+secrets*
+.aws/
+.ssh/

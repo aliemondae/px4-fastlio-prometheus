@@ -1,0 +1,7 @@
+--- a/test_interface/launch/single_drone.xml
++++ b/test_interface/launch/single_drone.xml
+@@ -276,2 +276,2 @@
+-                <param name="use_vlp32_pattern" value="0"/>
+-                <param name="use_minicf_pattern" value="1"/>
++                <param name="use_vlp32_pattern" value="1"/>
++                <param name="use_minicf_pattern" value="0"/>
