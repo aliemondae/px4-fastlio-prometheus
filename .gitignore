@@ -16,6 +16,7 @@ logs/
 *.mcap
 *.ulg
 *.mavlink
+*.pre-deploy.*
 
 # Python and temporary files
 __pycache__/

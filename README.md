@@ -9,6 +9,10 @@ PX4.
 > Status: PX4 EKF2 external-position and external-height fusion was verified
 > while unarmed. This is not a closed-loop PX4 flight simulation.
 
+The same result was clean-start reproduced on 2026-09-09. The bounded X/Y/Z
+measurements, direct PX4 aid-source evidence, source-of-truth workflow, and
+QGroundControl limitation are in [the Week 2 verification note](docs/WEEK2_VERIFICATION.md).
+
 ```text
 MARSIM dynamics (authoritative LiDAR/IMU vehicle)
   /quad_0/imu + /quad0_pcl_render_node/sensor_cloud
@@ -62,8 +66,9 @@ had caused a prior OOM. Rosbags are the bounded experiment record instead.
 ## Repository layout
 
 ```text
-bridge/       Custom integration code
+bridge/       Custom integration code; repository source of truth
 patches/      Minimal changes applied to upstream workspaces
+scripts/      Checked bridge deployment and bounded measurement probe
 docs/         Architecture, verification evidence, upstream and licensing notes
 reproduction/ Clean-shell commands and PX4 parameter restoration
 ```
@@ -89,8 +94,9 @@ only when MAVROS and PX4 share the host network namespace.
 ## Reproduce
 
 Apply the small patches to matching upstream trees and follow
-[reproduction/estimator-only.md](reproduction/estimator-only.md); the bridge
-can run directly from this repository. Large bags
+[reproduction/estimator-only.md](reproduction/estimator-only.md). The checked
+deployment command makes `bridge/fastlio_to_mavros.py` the source of truth for
+the bind-mounted catkin workspace. Large bags
 are evidence only and are not needed to reproduce the running system; their
 filenames, sizes, and checksums are in [docs/ARTIFACTS.md](docs/ARTIFACTS.md).
 
@@ -102,8 +108,10 @@ that PX4 controls the LiDAR vehicle. The next milestone is one authoritative
 vehicle state shared by PX4 actuator output, simulated IMU/LiDAR, FAST-LIO,
 and vehicle dynamics.
 
-QGroundControl was not used as fusion evidence and was not screen-verified in
-this run. PX4 uORB status and aid-source telemetry are the evidence.
+QGroundControl is not fusion evidence. Its graphical surface was unavailable
+to the verification environment, so no visual claim or screenshot is made;
+the manual check is documented in the Week 2 note. PX4 uORB status and
+aid-source telemetry are the evidence.
 
 ## Upstream acknowledgements and licensing
 
