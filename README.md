@@ -108,10 +108,11 @@ that PX4 controls the LiDAR vehicle. The next milestone is one authoritative
 vehicle state shared by PX4 actuator output, simulated IMU/LiDAR, FAST-LIO,
 and vehicle dynamics.
 
-QGroundControl is not fusion evidence. Its graphical surface was unavailable
-to the verification environment, so no visual claim or screenshot is made;
-the manual check is documented in the Week 2 note. PX4 uORB status and
-aid-source telemetry are the evidence.
+QGroundControl is not primary fusion evidence. A final qualitative MAVLink
+Inspector display check agreed with the expected ENU→NED horizontal mapping;
+its unsynchronized visual Z/VZ values are not accuracy results and no
+screenshot was captured. PX4 uORB status and aid-source telemetry remain the
+fusion evidence; details are in the Week 2 note.
 
 ## Upstream acknowledgements and licensing
 

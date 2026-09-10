@@ -3,8 +3,8 @@
 
 Run this in a ROS Noetic environment with the estimator-only stack already
 running. It publishes an absolute MARSIM ``/goal`` when requested, waits for
-the commanded state to settle, then emits medians of independently stamped
-reference, FAST-LIO, bridge, and PX4 odometry samples as JSON.
+the commanded state to settle, then emits medians of unique incoming reference,
+FAST-LIO, bridge, and PX4 odometry messages as JSON.
 
 It never records a rosbag, changes PX4 parameters, arms a vehicle, or commands
 PX4. MARSIM and PX4 are intentionally separate simulations in this project.
@@ -12,6 +12,7 @@ PX4. MARSIM and PX4 are intentionally separate simulations in this project.
 import argparse
 import json
 import statistics
+import threading
 import time
 
 import rospy
@@ -36,6 +37,27 @@ def median_position(samples):
     return [round(statistics.median(axis), 4) for axis in zip(*samples)]
 
 
+def message_key(msg):
+    """Return a per-topic key that identifies one ROS message delivery.
+
+    Every topic used here has a standard Header. Sequence numbers are useful
+    when supplied, while the complete timestamp keeps a repeated sequence
+    value from collapsing distinct messages.
+    """
+    stamp = msg.header.stamp
+    return (msg.header.seq, stamp.secs, stamp.nsecs)
+
+
+def observed_rate_hz(stamps):
+    """Calculate a rate from unique ROS header timestamps when possible."""
+    if len(stamps) < 2:
+        return None
+    duration = stamps[-1] - stamps[0]
+    if duration <= 0.0:
+        return None
+    return round((len(stamps) - 1) / duration, 3)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--goal", type=float, nargs=3, metavar=("X", "Y", "Z"))
@@ -46,10 +68,21 @@ def main():
     rospy.init_node("week2_motion_probe", anonymous=True)
     latest = {}
     samples = {name: [] for name in TOPICS}
+    sample_stamps = {name: [] for name in TOPICS}
+    seen_keys = {name: set() for name in TOPICS}
+    lock = threading.Lock()
+    collecting = False
 
     def make_callback(name):
         def callback(msg):
-            latest[name] = msg
+            nonlocal collecting
+            with lock:
+                latest[name] = msg
+                key = message_key(msg)
+                if collecting and key not in seen_keys[name]:
+                    seen_keys[name].add(key)
+                    samples[name].append(position(msg))
+                    sample_stamps[name].append(msg.header.stamp.to_sec())
         return callback
 
     for name, (topic, msg_type) in TOPICS.items():
@@ -57,10 +90,15 @@ def main():
     goal_pub = rospy.Publisher("/goal", PoseStamped, queue_size=10)
 
     deadline = time.monotonic() + 30.0
-    while len(latest) != len(TOPICS) and time.monotonic() < deadline and not rospy.is_shutdown():
+    while time.monotonic() < deadline and not rospy.is_shutdown():
+        with lock:
+            ready = len(latest) == len(TOPICS)
+        if ready:
+            break
         rospy.sleep(0.05)
-    if len(latest) != len(TOPICS):
+    with lock:
         missing = sorted(set(TOPICS) - set(latest))
+    if missing:
         raise RuntimeError("missing fresh messages from: " + ", ".join(missing))
 
     if args.goal:
@@ -74,16 +112,30 @@ def main():
             rospy.sleep(0.05)
         rospy.sleep(args.settle_seconds)
 
-    sample_end = time.monotonic() + args.sample_seconds
-    while time.monotonic() < sample_end and not rospy.is_shutdown():
-        for name, msg in latest.items():
-            samples[name].append(position(msg))
-        rospy.sleep(0.05)
+    with lock:
+        for name in TOPICS:
+            samples[name].clear()
+            sample_stamps[name].clear()
+            seen_keys[name].clear()
+        collecting = True
+    rospy.sleep(args.sample_seconds)
+    with lock:
+        collecting = False
+        captured_samples = {name: list(values) for name, values in samples.items()}
+        captured_stamps = {name: list(values) for name, values in sample_stamps.items()}
+
+    missing_samples = sorted(name for name, values in captured_samples.items() if not values)
+    if missing_samples:
+        raise RuntimeError("no unique messages during sample window from: " + ", ".join(missing_samples))
 
     result = {
         "goal": args.goal,
-        "medians_m": {name: median_position(values) for name, values in samples.items()},
-        "sample_count": min(len(values) for values in samples.values()),
+        "medians_m": {name: median_position(values) for name, values in captured_samples.items()},
+        "observed_message_rates_hz": {
+            name: observed_rate_hz(stamps) for name, stamps in captured_stamps.items()
+        },
+        "sample_counts": {name: len(values) for name, values in captured_samples.items()},
+        "sample_window_seconds": args.sample_seconds,
         "ros_time": rospy.Time.now().to_sec(),
     }
     print(json.dumps(result, sort_keys=True))

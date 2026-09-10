@@ -170,7 +170,7 @@ To claim end-to-end control, replace MARSIM's cascade controller/dynamics or
 the Gazebo sensor pipeline so PX4 actuator output, IMU/LiDAR, FAST-LIO, and
 vehicle motion share one authoritative state.
 
-QGroundControl was deliberately not treated as fusion evidence and was not
-screen-verified in this run. The PX4 uORB flags, aid-source status, and numeric
-vehicle odometry above are the fusion evidence; QGC remains a follow-up display
-check against that estimator output.
+QGroundControl was deliberately not treated as fusion evidence in this initial
+run. The PX4 uORB flags, aid-source status, and numeric vehicle odometry above
+are the fusion evidence. A later qualitative display check is recorded in
+`docs/WEEK2_VERIFICATION.md`; it does not replace this quantitative evidence.

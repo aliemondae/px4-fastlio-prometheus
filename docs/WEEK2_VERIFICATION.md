@@ -40,10 +40,19 @@ No rosbag or PCD was created. The pre-existing PCD setting remains disabled.
 
 ## Bounded localization measurements
 
-Each row is a median of fresh samples after a 7-second settle period (10
-seconds for the return stationary sample). Values are metres. FAST-LIO begins
-at its own initialized origin, so compare displacement rather than absolute
-MARSIM Z.
+Each row is a median after a 7-second settle period (10 seconds for the return
+stationary sample). Values are metres. FAST-LIO begins at its own initialized
+origin, so compare displacement rather than absolute MARSIM Z.
+
+**Sampling correction:** the original probe used for these historical rows
+polled the latest received values at 20 Hz. FAST-LIO and the bridge published
+at roughly 5–6 Hz, so its old `sample_count` described polling iterations, not
+independent ROS messages; repeated latest values could affect a median's
+weighting. This does not invalidate the displacement directions, direct
+coordinate check, or independent PX4 aid-source fusion evidence below. The
+current probe records each new message once in subscriber callbacks and reports
+per-topic `sample_counts` plus header-timestamp-derived message rates for all
+future measurements.
 
 | Absolute MARSIM reference | FAST-LIO / bridge ENU median | MAVROS PX4-local ENU median |
 |---|---:|---:|
@@ -134,21 +143,23 @@ selection, MAVROS/PX4 interface choice, and EKF2 consumption are recorded in
 
 ## QGroundControl display check
 
-QGroundControl was running on the host, but no graphical application surface
-was exposed to this verification environment; therefore no visual inspection
-or screenshot was performed. This is a limitation, not a failed fusion gate.
+**EXPERIMENTALLY-VERIFIED, qualitative (2026-09-09):** in QGroundControl
+**Analyze Tools → MAVLink Inspector → `LOCAL_POSITION_NED`**, initial horizontal
+NED X/Y were approximately zero. Commanding MARSIM approximately +1 m in its
+X direction made NED Y increase to approximately +1 m while NED X stayed near
+zero; returning MARSIM returned horizontal position approximately to zero. This
+agrees with the established ENU +X → NED +Y mapping.
 
-For a manual display check, run the +X probe segment, then in QGroundControl
-open **Analyze Tools → MAVLink Inspector** and inspect the PX4 outbound
-`LOCAL_POSITION_NED` or `ODOMETRY` message. For MARSIM +X, expect approximately
-`north≈-0.01`, `east≈+1.0`, with PX4 vertical state settling separately; after
-the return goal, north/east should return near zero. Confirm the primary fusion
-claim separately with PX4 `listener estimator_aid_src_ev_pos -n 1` and
-`listener estimator_status_flags -n 1` as above.
+Z fluctuated more noticeably, informally around -0.4 to +0.4 m, and VZ stayed
+roughly near zero with informal magnitude up to about 0.1 m/s. These were
+visual observations, not synchronized logged accuracy measurements. No
+screenshot was captured.
 
-## Remaining Week 2 work
+Selecting QGroundControl's **Not Ready** indication showed **Waiting for
+parameters...**. That QGroundControl readiness/parameter-display issue is
+separate from the verified PX4 external-vision fusion: the quantitative uORB
+control flags and aid-source evidence remain the primary evidence.
 
-The estimator-only verification is complete. The only non-blocking follow-up
-is the manual QGroundControl display inspection from an accessible graphical
-session. A coupled PX4-controlled LiDAR simulator is a later architecture
-milestone, not unfinished Week 2 work.
+The estimator-only localization-fusion milestone is complete. MARSIM and PX4
+Gazebo X500 still have independent vehicle dynamics; a coupled PX4-controlled
+LiDAR simulator is a later architecture milestone, not unfinished Week 2 work.
