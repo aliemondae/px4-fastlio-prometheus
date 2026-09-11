@@ -4,6 +4,7 @@ devel/
 install/
 log/
 logs/
+artifacts/runtime/
 .catkin_tools/
 
 # Experiment outputs: retained outside this repository
@@ -17,6 +18,7 @@ logs/
 *.ulg
 *.mavlink
 *.pre-deploy.*
+*.pre-gazebo-fastlio.*
 
 # Python and temporary files
 __pycache__/

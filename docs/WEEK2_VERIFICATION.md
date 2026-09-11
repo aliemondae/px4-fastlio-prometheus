@@ -82,7 +82,7 @@ not transmit FAST-LIO's zero twist and does no numeric coordinate conversion.
 the same pose/covariance (observed at adjacent 5–6 Hz samples). At the returned
 pose, bridge ENU was approximately `(0.0069, -0.0116, 0.0187)`. PX4
 `vehicle_visual_odometry` was `(-0.01157, 0.00698, -0.01866)` in NED: the
-expected `(E, N, -U)` conversion performed once by MAVROS.
+expected `(N, E, -U)` conversion performed once by MAVROS.
 
 PX4 direct uORB evidence from the fresh run:
 
