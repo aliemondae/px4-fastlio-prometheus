@@ -6,7 +6,6 @@ host-side exporter owns the Gazebo Harmonic Transport 13 dependency; this node
 therefore stays compatible with the existing ROS Noetic container.
 """
 import argparse
-import math
 import socket
 import struct
 
@@ -17,7 +16,7 @@ from sensor_msgs.msg import Imu, PointCloud2, PointField
 
 
 MAGIC = b"FLIO"
-VERSION = 1
+VERSION = 2
 CLOCK, IMU, LIDAR, GROUND_TRUTH = 1, 2, 3, 4
 HEADER = struct.Struct("!4sBBHI")
 MAX_PAYLOAD = 16 * 1024 * 1024
@@ -50,11 +49,6 @@ class Reader:
     def double(self):
         return struct.unpack("!d", self.take(8))[0]
 
-    def float_array(self, count):
-        if count < 0 or count > MAX_POINTS:
-            raise ValueError("invalid point count")
-        return struct.unpack("!{}f".format(count), self.take(4 * count))
-
     def text(self):
         return bytes(self.take(self.u16())).decode("utf-8", errors="strict")
 
@@ -83,7 +77,6 @@ class RosPublisher:
         self.cloud_pub = rospy.Publisher(arguments.cloud_topic, PointCloud2, queue_size=3)
         self.ground_truth_pub = rospy.Publisher(arguments.ground_truth_topic, PoseStamped, queue_size=10)
         self.default_lidar_frame = arguments.lidar_frame
-        self.scan_order = arguments.scan_order
         self.counts = {"clock": 0, "imu": 0, "lidar": 0, "ground_truth": 0}
 
     def publish(self, frame_type, payload):
@@ -126,48 +119,23 @@ class RosPublisher:
     def publish_lidar(self, reader):
         stamp = reader.timestamp()
         frame_id = reader.text() or self.default_lidar_frame
-        angle_min = reader.double()
-        _angle_max = reader.double()
-        angle_step = reader.double()
-        range_min = reader.double()
-        range_max = reader.double()
-        vertical_min = reader.double()
-        _vertical_max = reader.double()
-        vertical_step = reader.double()
-        horizontal_count = reader.u32()
-        vertical_count = reader.u32()
-        range_count = reader.u32()
-        if horizontal_count == 0 or vertical_count == 0 or range_count != horizontal_count * vertical_count:
-            raise ValueError("inconsistent lidar dimensions {} x {} != {}".format(
-                horizontal_count, vertical_count, range_count))
-        ranges = reader.float_array(range_count)
-        intensities = reader.float_array(range_count)
-        reader.done()
+        point_count = reader.u32()
+        if point_count == 0 or point_count > MAX_POINTS:
+            raise ValueError("invalid native PointCloudPacked point count {}".format(point_count))
 
         cloud_data = bytearray()
-        point = struct.Struct("<ffff")
-        for index, distance in enumerate(ranges):
-            if not math.isfinite(distance) or distance < range_min or distance > range_max:
-                continue
-            if self.scan_order == "vertical-major":
-                vertical_index, horizontal_index = divmod(index, horizontal_count)
-            else:
-                horizontal_index, vertical_index = divmod(index, vertical_count)
-            horizontal_angle = angle_min + horizontal_index * angle_step
-            vertical_angle = vertical_min + vertical_index * vertical_step
-            horizontal_range = distance * math.cos(vertical_angle)
-            cloud_data.extend(point.pack(
-                horizontal_range * math.cos(horizontal_angle),
-                horizontal_range * math.sin(horizontal_angle),
-                distance * math.sin(vertical_angle),
-                intensities[index] if math.isfinite(intensities[index]) else 1.0,
-            ))
+        # The exporter selects finite XYZI values directly from Gazebo's native
+        # PointCloudPacked stream. No LaserScan flattening/order assumption is
+        # made at this ROS boundary.
+        values = struct.unpack("!{}f".format(point_count * 4), reader.take(point_count * 16))
+        cloud_data.extend(struct.pack("<{}f".format(point_count * 4), *values))
+        reader.done()
 
         message = PointCloud2()
         message.header.stamp = stamp
         message.header.frame_id = frame_id
         message.height = 1
-        message.width = len(cloud_data) // point.size
+        message.width = point_count
         message.fields = [
             PointField("x", 0, PointField.FLOAT32, 1),
             PointField("y", 4, PointField.FLOAT32, 1),
@@ -175,7 +143,7 @@ class RosPublisher:
             PointField("intensity", 12, PointField.FLOAT32, 1),
         ]
         message.is_bigendian = False
-        message.point_step = point.size
+        message.point_step = 16
         message.row_step = message.point_step * message.width
         message.is_dense = True
         message.data = bytes(cloud_data)
@@ -206,9 +174,6 @@ def parse_args():
     parser.add_argument("--ground-truth-topic", default="/gazebo_fastlio/ground_truth_pose",
                         help="diagnostic only; never connect this topic to PX4")
     parser.add_argument("--lidar-frame", default="fastlio_lidar_link")
-    parser.add_argument("--scan-order", choices=("vertical-major", "horizontal-major"),
-                        default="vertical-major",
-                        help="Gazebo LaserScan flattening; validate against raw scan geometry before motion tests")
     return parser.parse_args()
 
 

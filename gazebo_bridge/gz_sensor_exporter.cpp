@@ -7,6 +7,7 @@
 
 #include <arpa/inet.h>
 #include <csignal>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <errno.h>
@@ -21,12 +22,12 @@
 
 #include <gz/msgs/clock.pb.h>
 #include <gz/msgs/imu.pb.h>
-#include <gz/msgs/laserscan.pb.h>
+#include <gz/msgs/pointcloud_packed.pb.h>
 #include <gz/msgs/pose_v.pb.h>
 #include <gz/transport/Node.hh>
 
 namespace {
-constexpr uint8_t kProtocolVersion = 1;
+constexpr uint8_t kProtocolVersion = 2;
 constexpr uint8_t kClock = 1;
 constexpr uint8_t kImu = 2;
 constexpr uint8_t kLidar = 3;
@@ -196,36 +197,80 @@ class Exporter {
     ++imu_count_;
   }
 
-  void lidarCallback(const gz::msgs::LaserScan &message) {
-    const int count = message.ranges_size();
-    if (count < 0 || static_cast<size_t>(count) > 2U * 1024U * 1024U) {
-      std::cerr << "dropping invalid lidar range count: " << count << "\n";
+  void lidarCallback(const gz::msgs::PointCloudPacked &message) {
+    if (message.is_bigendian()) {
+      std::cerr << "dropping unsupported big-endian PointCloudPacked message\n";
+      return;
+    }
+    const auto findFloat32Offset = [&message](const char *name, bool required) {
+      for (int index = 0; index < message.field_size(); ++index) {
+        const auto &field = message.field(index);
+        if (field.name() == name) {
+          if (field.datatype() != gz::msgs::PointCloudPacked_Field_DataType_FLOAT32 || field.count() != 1) {
+            throw std::runtime_error(std::string("unsupported PointCloudPacked field: ") + name);
+          }
+          return static_cast<int>(field.offset());
+        }
+      }
+      return required ? -1 : -2;
+    };
+    const int x_offset = findFloat32Offset("x", true);
+    const int y_offset = findFloat32Offset("y", true);
+    const int z_offset = findFloat32Offset("z", true);
+    const int intensity_offset = findFloat32Offset("intensity", false);
+    if (x_offset < 0 || y_offset < 0 || z_offset < 0 || message.point_step() < sizeof(float)) {
+      std::cerr << "dropping PointCloudPacked message without XYZ float32 fields\n";
+      return;
+    }
+    const uint64_t point_count = static_cast<uint64_t>(message.width()) * message.height();
+    if (point_count == 0 || point_count > 2U * 1024U * 1024U ||
+        message.row_step() < message.width() * message.point_step() ||
+        message.data().size() < static_cast<uint64_t>(message.row_step()) * message.height()) {
+      std::cerr << "dropping malformed PointCloudPacked dimensions\n";
+      return;
+    }
+    const auto validOffset = [&message](int offset) {
+      return offset >= 0 && static_cast<uint64_t>(offset) + sizeof(float) <= message.point_step();
+    };
+    if (!validOffset(x_offset) || !validOffset(y_offset) || !validOffset(z_offset) ||
+        (intensity_offset >= 0 && !validOffset(intensity_offset))) {
+      std::cerr << "dropping PointCloudPacked message with invalid field offsets\n";
       return;
     }
     std::vector<uint8_t> out = timestampPayload(message.header().stamp().sec(),
                                                 message.header().stamp().nsec());
-    appendString(out, message.frame());
-    appendDouble(out, message.angle_min());
-    appendDouble(out, message.angle_max());
-    appendDouble(out, message.angle_step());
-    appendDouble(out, message.range_min());
-    appendDouble(out, message.range_max());
-    appendDouble(out, message.vertical_angle_min());
-    appendDouble(out, message.vertical_angle_max());
-    appendDouble(out, message.vertical_angle_step());
-    appendU32(out, message.count());
-    appendU32(out, message.vertical_count());
-    appendU32(out, static_cast<uint32_t>(count));
-    out.reserve(out.size() + static_cast<size_t>(count) * sizeof(float) * 2U);
-    for (int index = 0; index < count; ++index) {
-      appendFloat(out, static_cast<float>(message.ranges(index)));
+    std::string frame_id{"fastlio_lidar_link"};
+    for (int index = 0; index < message.header().data_size(); ++index) {
+      const auto &entry = message.header().data(index);
+      if (entry.key() == "frame_id" && entry.value_size() > 0) {
+        frame_id = entry.value(0);
+        break;
+      }
     }
-    for (int index = 0; index < count; ++index) {
-      const float intensity = index < message.intensities_size()
-                                  ? static_cast<float>(message.intensities(index))
-                                  : 1.0F;
-      appendFloat(out, intensity);
+    appendString(out, frame_id);
+    const size_t count_position = out.size();
+    appendU32(out, 0);  // Backfilled after invalid returns are removed.
+    out.reserve(out.size() + static_cast<size_t>(point_count) * 4U * sizeof(float));
+    uint32_t valid_count = 0;
+    for (uint32_t row = 0; row < message.height(); ++row) {
+      const char *row_data = message.data().data() + static_cast<size_t>(row) * message.row_step();
+      for (uint32_t column = 0; column < message.width(); ++column) {
+        const char *point_data = row_data + static_cast<size_t>(column) * message.point_step();
+        float x, y, z, intensity = 1.0F;
+        std::memcpy(&x, point_data + x_offset, sizeof(float));
+        std::memcpy(&y, point_data + y_offset, sizeof(float));
+        std::memcpy(&z, point_data + z_offset, sizeof(float));
+        if (intensity_offset >= 0) std::memcpy(&intensity, point_data + intensity_offset, sizeof(float));
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
+        appendFloat(out, x);
+        appendFloat(out, y);
+        appendFloat(out, z);
+        appendFloat(out, std::isfinite(intensity) ? intensity : 1.0F);
+        ++valid_count;
+      }
     }
+    const uint32_t network_count = htonl(valid_count);
+    std::memcpy(out.data() + count_position, &network_count, sizeof(network_count));
     writer_.send(kLidar, out);
     ++lidar_count_;
   }
@@ -263,7 +308,7 @@ class Exporter {
 
 struct Arguments {
   std::string world{"default"};
-  std::string model{"x500_fastlio"};
+  std::string model{"x500_fastlio_0"};
   std::string receiver_host{"127.0.0.1"};
   uint16_t receiver_port{19090};
 };
@@ -283,7 +328,7 @@ Arguments parseArguments(int argc, char **argv) {
     else if (option == "--receiver-host") arguments.receiver_host = next();
     else if (option == "--receiver-port") arguments.receiver_port = static_cast<uint16_t>(std::stoul(next()));
     else if (option == "--help") {
-      std::cout << "Usage: gz_sensor_exporter [--world default] [--model x500_fastlio] "
+      std::cout << "Usage: gz_sensor_exporter [--world default] [--model x500_fastlio_0] "
                    "[--receiver-host 127.0.0.1] [--receiver-port 19090]\n";
       std::exit(0);
     } else {
@@ -302,7 +347,7 @@ int main(int argc, char **argv) {
     gz::transport::Node node;
     const std::string base = "/world/" + arguments.world + "/model/" + arguments.model;
     const std::string imu_topic = base + "/link/base_link/sensor/imu_sensor/imu";
-    const std::string lidar_topic = base + "/link/fastlio_lidar_link/sensor/fastlio_lidar/scan";
+    const std::string lidar_topic = base + "/link/fastlio_lidar_link/sensor/fastlio_lidar/scan/points";
     const std::string pose_topic = "/world/" + arguments.world + "/pose/info";
     if (!node.Subscribe("/clock", &Exporter::clockCallback, exporter.get()) ||
         !node.Subscribe(imu_topic, &Exporter::imuCallback, exporter.get()) ||

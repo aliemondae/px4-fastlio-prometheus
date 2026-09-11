@@ -1,8 +1,9 @@
 # Gazebo FAST-LIO closed-loop reproduction
 
-> Status: implementation path prepared and statically checked on branch
-> `gazebo-fastlio-closed-loop`. It has **not** yet been runtime-verified. The
-> existing MARSIM estimator-only path remains the verified fallback in
+> Status: stationary sensor → FAST-LIO → PX4 EKF fusion is runtime-verified on
+> branch `gazebo-fastlio-closed-loop`; PX4-controlled motion remains blocked by
+> a simulated arming rejection. The existing MARSIM estimator-only path remains
+> the verified fallback in
 > [estimator-only.md](estimator-only.md).
 
 This path uses one PX4-controlled Gazebo `x500_fastlio` model. MARSIM must not
@@ -46,13 +47,16 @@ docker exec fastlio_dev bash -lc "ps -eo pid=,etime=,args= | grep -E '[r]oscore|
 Stop only processes started for this experiment, normally with Ctrl+C in their
 own terminal. Do not use broad `pkill` patterns.
 
-## 1. Deploy project-owned ROS assets
+## 1. Deploy project-owned ROS and world assets
 
 ```bash
 # HOST — Ubuntu 22.04
 cd ~/fastlio-px4-integration
 ./scripts/deploy_gazebo_fastlio_assets.sh --check
-./scripts/deploy_gazebo_fastlio_assets.sh --apply
+# Use --container when this bind mount is container-owned on the host.
+./scripts/deploy_gazebo_fastlio_assets.sh --apply --container fastlio_dev
+./scripts/deploy_gazebo_fastlio_world.sh --check || true
+./scripts/deploy_gazebo_fastlio_world.sh --apply
 ```
 
 `--apply` backs up an existing target before writing. It installs only:
@@ -60,11 +64,17 @@ cd ~/fastlio-px4-integration
 ```text
 FAST_LIO/config/fastlio_gazebo.yaml
 FAST_LIO/launch/mapping_gazebo_fastlio.launch
+FAST_LIO/launch/gazebo_fastlio_sensor_tf.launch
 fastlio_px4_bridge/scripts/gazebo_ros1_receiver.py
 fastlio_px4_bridge/scripts/gazebo_fastlio_motion_probe.py
+fastlio_px4_bridge/scripts/gazebo_px4_offboard_step.py
 ```
 
 It does not modify MARSIM files, `mapping_marsim.launch`, or `marsim.yaml`.
+The Gazebo asset helper copies only `gazebo_worlds/fastlio_test.sdf` and the
+project-owned `gazebo_models/x500_fastlio` directory into PX4's Gazebo resource
+directories, with backups if prior project assets exist. It never modifies
+PX4's upstream `default.sdf` or stock `x500` model.
 
 ## 2. Start ROS time and the receiver
 
@@ -93,6 +103,9 @@ The receiver binds only `127.0.0.1:19090`. Start it before the host exporter.
 
 `x500_fastlio` is project-owned and reuses PX4's stock `x500` motors and base
 model through SDF inclusion. It is not copied into or committed to PX4.
+The project-owned `fastlio_test` world supplies static, asymmetric 3-D
+geometry; PX4's `default.sdf` has only a ground plane and sun and is unsuitable
+for a meaningful first FAST-LIO test.
 
 ```bash
 # HOST — Ubuntu 22.04, terminal C
@@ -101,19 +114,20 @@ cd ~/fastlio-px4-integration
 
 cd ~/PX4-Autopilot/build/px4_sitl_default/rootfs
 source ./gz_env.sh
-export GZ_SIM_RESOURCE_PATH="$HOME/fastlio-px4-integration/gazebo_models:${GZ_SIM_RESOURCE_PATH}"
+export GZ_SIM_RESOURCE_PATH="$HOME/fastlio-px4-integration/gazebo_models:$HOME/fastlio-px4-integration/gazebo_worlds:${GZ_SIM_RESOURCE_PATH}"
 export GZ_IP=127.0.0.1
 # 4001 selects the existing stock X500 airframe; PX4_SIM_MODEL selects the
-# project-owned Gazebo model without editing PX4's source tree.
+# project-owned Gazebo model deployed by the helper without editing PX4's
+# stock model source.
 PX4_SYS_AUTOSTART=4001 PX4_SIM_MODEL=gz_x500_fastlio \
+  PX4_GZ_WORLD=fastlio_test \
   ../bin/px4
 ```
 
 This direct PX4 command is intentional: `make px4_sitl gz_x500` hard-codes the
 stock model name. The command above uses the already-built binary and PX4's
-existing X500 airframe, while letting Gazebo resolve `model://x500_fastlio`
-from this repository. It must be runtime-validated before being considered a
-replacement for the normal command.
+existing X500 airframe. PX4 spawns the instance as `x500_fastlio_0`; the
+stationary sensor, FAST-LIO, and EKF fusion stages were runtime-verified.
 
 ## 4. Start the Gazebo Transport exporter
 
@@ -121,7 +135,7 @@ replacement for the normal command.
 # HOST — Ubuntu 22.04, terminal D
 cd ~/fastlio-px4-integration
 ./build/gazebo_bridge/gz_sensor_exporter \
-  --world default --model x500_fastlio \
+  --world fastlio_test --model x500_fastlio_0 \
   --receiver-host 127.0.0.1 --receiver-port 19090
 ```
 
@@ -129,9 +143,9 @@ Expected raw Gazebo subscriptions:
 
 ```text
 /clock
-/world/default/model/x500_fastlio/link/base_link/sensor/imu_sensor/imu
-/world/default/model/x500_fastlio/link/fastlio_lidar_link/sensor/fastlio_lidar/scan
-/world/default/pose/info                  # validation only
+/world/fastlio_test/model/x500_fastlio_0/link/base_link/sensor/imu_sensor/imu
+/world/fastlio_test/model/x500_fastlio_0/link/fastlio_lidar_link/sensor/fastlio_lidar/scan/points
+/world/fastlio_test/pose/info             # validation only
 ```
 
 ## 5. Validate the ROS sensor boundary before FAST-LIO
@@ -150,9 +164,9 @@ rostopic echo -n 1 /gazebo_fastlio/points
 
 Do not continue if timestamps are zero, backwards, or from a wall-time epoch,
 if the cloud lacks `x/y/z/intensity`, or if the scan is not vertically
-structured. Verify Gazebo's flattened scan order against a simple scene before
-motion; the receiver defaults to `vertical-major` and supports an explicit
-`--scan-order horizontal-major` diagnostic alternative.
+structured. The exporter consumes Gazebo's native `PointCloudPacked` topic
+(`/scan/points`), filters invalid returns, and sends XYZI directly; it makes no
+LaserScan flattening-order assumption.
 
 ## 6. Start FAST-LIO and the verified downstream path
 
@@ -187,8 +201,9 @@ FLU/FRD conversion. MAVROS performs the conversion once.
 
 ## 7. Isolated EKF2 fusion test
 
-Only after stationary FAST-LIO is stable, record current values and use the
-same temporary isolation as Week 2:
+Only after stationary FAST-LIO is stable, record current values. Set the
+isolated-test values only if they are not already present, and restore a prior
+value only when this test changed it:
 
 ```bash
 # HOST → INSIDE fastlio_dev, another shell
@@ -203,6 +218,10 @@ rosrun mavros mavparam set EKF2_GPS_CTRL 0
 Restore the recorded prior GPS setting when finished. The historic normal SITL
 value recorded by Week 2 was `7`, but do not assume that remains the current
 value.
+
+The runtime validation recorded pre-existing `EKF2_EV_CTRL=3` and
+`EKF2_GPS_CTRL=0`, so it made no parameter change. See the runtime report for
+the direct ULog fusion evidence and the unresolved arming limitation.
 
 Validate `vehicle_visual_odometry`, `estimator_status_flags`, and
 `estimator_aid_src_ev_pos`: external position/height control must be active,
@@ -227,6 +246,18 @@ The probe records unique incoming messages only. Compare displacement of
 `gazebo_ground_truth_enu` with `fastlio_enu` and `px4_local_enu`; never feed
 the truth topic to PX4.
 
+For a bounded PX4-controlled Gazebo movement, first run the project-owned
+offboard step (simulation only), then run the passive probe at its settled
+state. The target is MAVROS local ENU; this tool starts a 20 Hz setpoint stream
+before requesting OFFBOARD and optionally arming. It neither contacts MARSIM
+nor consumes ground truth:
+
+```bash
+# HOST → INSIDE fastlio_dev; example only, choose bounded test targets
+python3 /root/catkin_ws/src/fastlio_px4_bridge/scripts/gazebo_px4_offboard_step.py \
+  --x 1.0 --y 0.0 --z 1.0 --hold-seconds 5
+```
+
 ## RViz diagnostic setup
 
 RViz is optional and is not fusion evidence. Start it only from a ROS 1 shell
@@ -240,8 +271,19 @@ Odometry:    /Odometry                    (FAST-LIO local pose)
 TF:          camera_init → body
 ```
 
-`fastlio_lidar_link` is the physical sensor label in the raw cloud. No fake
-TF connection from Gazebo world to `camera_init` is required or provided.
+`fastlio_lidar_link` is the physical sensor label in the raw cloud. Launch the
+project-owned physical mount TF in a separate ROS shell when visualizing both
+raw and FAST-LIO data:
+
+```bash
+# HOST → INSIDE fastlio_dev
+source /opt/ros/noetic/setup.bash
+source /root/catkin_ws/devel/setup.bash
+roslaunch fast_lio gazebo_fastlio_sensor_tf.launch
+```
+
+This provides only the SDF-derived `body → fastlio_lidar_link` transform; no
+fake Gazebo-world-to-`camera_init` transform is required or provided.
 
 ## Rollback
 
