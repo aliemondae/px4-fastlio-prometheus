@@ -1,0 +1,37 @@
+common:
+    lid_topic: "/gazebo_fastlio/points"
+    imu_topic: "/gazebo_fastlio/imu"
+    # Both headers are copied from one Gazebo simulation clock epoch.
+    time_sync_en: false
+    time_offset_lidar_to_imu: 0.0
+
+preprocess:
+    # Project FAST-LIO source's simulator PointCloud2 handler (XYZI snapshots).
+    lidar_type: 4
+    scan_line: 32
+    blind: 0.5
+
+mapping:
+    acc_cov: 0.1
+    gyr_cov: 0.1
+    b_acc_cov: 0.0001
+    b_gyr_cov: 0.0001
+    fov_degree: 90
+    det_range: 50.0
+    extrinsic_est_en: false
+    # LiDAR origin in IMU/base_link coordinates from x500_fastlio/model.sdf.
+    extrinsic_T: [0.12, 0.0, 0.16]
+    extrinsic_R: [1, 0, 0,
+                  0, 1, 0,
+                  0, 0, 1]
+
+publish:
+    path_en: false
+    scan_publish_en: true
+    dense_publish_en: true
+    scan_bodyframe_pub_en: true
+
+pcd_save:
+    # Never re-enable unbounded PCD accumulation for normal tests.
+    pcd_save_en: false
+    interval: -1

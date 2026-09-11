@@ -17,6 +17,7 @@ logs/
 *.ulg
 *.mavlink
 *.pre-deploy.*
+*.pre-gazebo-fastlio.*
 
 # Python and temporary files
 __pycache__/
