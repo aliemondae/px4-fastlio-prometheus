@@ -1,9 +1,8 @@
 # Gazebo FAST-LIO closed-loop reproduction
 
-> Status: stationary sensor → FAST-LIO → PX4 EKF fusion is runtime-verified on
-> branch `gazebo-fastlio-closed-loop`; PX4-controlled motion remains blocked by
-> a simulated arming rejection. The existing MARSIM estimator-only path remains
-> the verified fallback in
+> Status: the bounded PX4-controlled Gazebo motion and FAST-LIO → PX4 EKF2
+> fusion path is runtime-verified on branch `gazebo-fastlio-closed-loop`.
+> The existing MARSIM estimator-only path remains the verified fallback in
 > [estimator-only.md](estimator-only.md).
 
 This path uses one PX4-controlled Gazebo `x500_fastlio` model. MARSIM must not
@@ -127,7 +126,7 @@ PX4_SYS_AUTOSTART=4001 PX4_SIM_MODEL=gz_x500_fastlio \
 This direct PX4 command is intentional: `make px4_sitl gz_x500` hard-codes the
 stock model name. The command above uses the already-built binary and PX4's
 existing X500 airframe. PX4 spawns the instance as `x500_fastlio_0`; the
-stationary sensor, FAST-LIO, and EKF fusion stages were runtime-verified.
+sensor, FAST-LIO, dynamic motion, and EKF fusion stages were runtime-verified.
 
 ## 4. Start the Gazebo Transport exporter
 
@@ -221,14 +220,40 @@ value.
 
 The runtime validation recorded pre-existing `EKF2_EV_CTRL=3` and
 `EKF2_GPS_CTRL=0`, so it made no parameter change. See the runtime report for
-the direct ULog fusion evidence and the unresolved arming limitation.
+the direct ULog fusion evidence.
 
 Validate `vehicle_visual_odometry`, `estimator_status_flags`, and
 `estimator_aid_src_ev_pos`: external position/height control must be active,
 the aid source must report `fused=True`, and innovation rejection must be
 false. Topic publication alone is insufficient.
 
-## 8. Motion and one-state validation
+## 8. Establish the normal GCS heartbeat before arming
+
+The pinned PX4 configuration has `NAV_DLL_ACT=2`. Its normal health check
+therefore prevents arming when no MAVLink **GCS** heartbeat is present. MAVROS
+uses PX4's Onboard link and is not a substitute for QGroundControl here. Do
+not disable the data-link/preflight check to run this test.
+
+```bash
+# HOST — Ubuntu 22.04, terminal I
+cd ~/Downloads
+./QGroundControl-x86_64.AppImage
+```
+
+PX4's normal MAVLink instance sends to local UDP port `14550`; QGroundControl
+normally binds that port and PX4 reports `Ready for takeoff!` after it sees the
+GCS heartbeat. If the AppImage has a Qt display issue, this is only a
+troubleshooting fallback:
+
+```bash
+# HOST — troubleshooting only
+QT_QPA_PLATFORM=xcb ./QGroundControl-x86_64.AppImage
+```
+
+For this exact simulation test, confirm QGC remains running through the armed
+interval. No PX4 parameter was changed to resolve the former arming rejection.
+
+## 9. Motion and one-state validation
 
 Use a simulation-only PX4/Gazebo control method after a stable stationary test.
 Do not run MARSIM or publish `/goal`. Capture settled samples before and after
@@ -246,17 +271,27 @@ The probe records unique incoming messages only. Compare displacement of
 `gazebo_ground_truth_enu` with `fastlio_enu` and `px4_local_enu`; never feed
 the truth topic to PX4.
 
-For a bounded PX4-controlled Gazebo movement, first run the project-owned
-offboard step (simulation only), then run the passive probe at its settled
-state. The target is MAVROS local ENU; this tool starts a 20 Hz setpoint stream
-before requesting OFFBOARD and optionally arming. It neither contacts MARSIM
-nor consumes ground truth:
+For the reproducible bounded validation, use the project-owned runner. It
+captures each incoming message once, streams local-ENU setpoints at 20 Hz,
+confirms the reported `OFFBOARD` and armed states before moving, then requests
+normal `AUTO.LAND`. It neither contacts MARSIM nor consumes truth as an input:
 
 ```bash
-# HOST → INSIDE fastlio_dev; example only, choose bounded test targets
-python3 /root/catkin_ws/src/fastlio_px4_bridge/scripts/gazebo_px4_offboard_step.py \
-  --x 1.0 --y 0.0 --z 1.0 --hold-seconds 5
+# HOST → INSIDE fastlio_dev; simulation only
+export ROS_MASTER_URI=http://127.0.0.1:11311
+source /opt/ros/noetic/setup.bash
+source /root/catkin_ws/devel/setup.bash
+python3 /root/catkin_ws/src/fastlio_px4_bridge/scripts/gazebo_px4_offboard_motion_validation.py \
+  --warmup-seconds 3 --rise-m 0.7 --x-step-m 0.6 \
+  --rise-hold-seconds 4 --x-hold-seconds 4 --return-hold-seconds 5 \
+  --state-timeout-seconds 12
 ```
+
+Its JSON output reports unique independent sample counts, rates, and phase
+medians for Gazebo truth (diagnostic only), FAST-LIO, bridge, and PX4 local
+odometry. Compare phase **displacements**, not absolute origins. The simpler
+`gazebo_px4_offboard_step.py` remains useful for a manual short step, but the
+combined runner avoids losing the finite setpoint stream before measurement.
 
 ## RViz diagnostic setup
 

@@ -4,6 +4,7 @@ devel/
 install/
 log/
 logs/
+artifacts/runtime/
 .catkin_tools/
 
 # Experiment outputs: retained outside this repository

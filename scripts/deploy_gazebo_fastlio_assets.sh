@@ -42,6 +42,7 @@ declare -a SOURCES=(
   "$REPO_ROOT/gazebo_bridge/gazebo_ros1_receiver.py"
   "$REPO_ROOT/scripts/gazebo_fastlio_motion_probe.py"
   "$REPO_ROOT/scripts/gazebo_px4_offboard_step.py"
+  "$REPO_ROOT/scripts/gazebo_px4_offboard_motion_validation.py"
 )
 declare -a TARGETS=(
   "$FASTLIO_DIR/config/fastlio_gazebo.yaml"
@@ -50,6 +51,7 @@ declare -a TARGETS=(
   "$BRIDGE_DIR/gazebo_ros1_receiver.py"
   "$BRIDGE_DIR/gazebo_fastlio_motion_probe.py"
   "$BRIDGE_DIR/gazebo_px4_offboard_step.py"
+  "$BRIDGE_DIR/gazebo_px4_offboard_motion_validation.py"
 )
 declare -a CONTAINER_TARGETS=(
   "$CONTAINER_FASTLIO_DIR/config/fastlio_gazebo.yaml"
@@ -58,6 +60,7 @@ declare -a CONTAINER_TARGETS=(
   "$CONTAINER_BRIDGE_DIR/gazebo_ros1_receiver.py"
   "$CONTAINER_BRIDGE_DIR/gazebo_fastlio_motion_probe.py"
   "$CONTAINER_BRIDGE_DIR/gazebo_px4_offboard_step.py"
+  "$CONTAINER_BRIDGE_DIR/gazebo_px4_offboard_motion_validation.py"
 )
 
 for index in "${!SOURCES[@]}"; do
@@ -97,8 +100,8 @@ done
 
 if [[ "$MODE" == apply ]]; then
   if [[ -n "$CONTAINER" ]]; then
-    docker exec "$CONTAINER" chmod 0755 "$CONTAINER_BRIDGE_DIR/gazebo_ros1_receiver.py" "$CONTAINER_BRIDGE_DIR/gazebo_fastlio_motion_probe.py" "$CONTAINER_BRIDGE_DIR/gazebo_px4_offboard_step.py"
+    docker exec "$CONTAINER" chmod 0755 "$CONTAINER_BRIDGE_DIR/gazebo_ros1_receiver.py" "$CONTAINER_BRIDGE_DIR/gazebo_fastlio_motion_probe.py" "$CONTAINER_BRIDGE_DIR/gazebo_px4_offboard_step.py" "$CONTAINER_BRIDGE_DIR/gazebo_px4_offboard_motion_validation.py"
   else
-    chmod 0755 "$BRIDGE_DIR/gazebo_ros1_receiver.py" "$BRIDGE_DIR/gazebo_fastlio_motion_probe.py" "$BRIDGE_DIR/gazebo_px4_offboard_step.py"
+    chmod 0755 "$BRIDGE_DIR/gazebo_ros1_receiver.py" "$BRIDGE_DIR/gazebo_fastlio_motion_probe.py" "$BRIDGE_DIR/gazebo_px4_offboard_step.py" "$BRIDGE_DIR/gazebo_px4_offboard_motion_validation.py"
   fi
 fi
