@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded, state-gated Week 3 Prometheus Version-1 simulation mission.
+"""Bounded, state-gated Prometheus Version-1 simulation mission.
 
 This is intentionally a project-owned ROS publisher rather than an upstream
 tutorial. It uses only Prometheus command/setup interfaces, derives targets
@@ -14,9 +14,10 @@ import time
 
 import rospy
 from mavros_msgs.msg import State as MavrosState
-from mavros_msgs.srv import ParamGet
 from prometheus_msgs.msg import UAVCommand, UAVControlState, UAVSetup, UAVState
 from std_msgs.msg import Bool
+
+from px4_parameter_guard import PX4ParameterGuard, ParameterGuardError
 
 
 TAKEOFF_HEIGHT = 1.0
@@ -24,12 +25,6 @@ OFFSET = 0.35
 POSITION_TOLERANCE = 0.18
 VELOCITY_TOLERANCE = 0.25
 STABLE_UNIQUE_SAMPLES = 10
-CONTROL_PARAMS = (
-    "MPC_XY_VEL_MAX", "MPC_ACC_HOR", "MPC_VEL_MANUAL", "MC_YAWRATE_MAX",
-    "EKF2_EV_CTRL", "EKF2_GPS_CTRL", "EKF2_EVP_NOISE", "EKF2_EVA_NOISE",
-)
-
-
 class MissionFailure(RuntimeError):
     pass
 
@@ -49,7 +44,10 @@ class Version1Mission:
         rospy.Subscriber("/uav1/prometheus/control_state", UAVControlState, self._control_cb, queue_size=20)
         rospy.Subscriber("/mavros/state", MavrosState, self._mavros_cb, queue_size=20)
         rospy.Subscriber("/uav1/prometheus/stop_control_state", Bool, self._stop_cb, queue_size=20)
-        self.param_get = rospy.ServiceProxy("/mavros/param/get", ParamGet)
+        self.parameter_guard = PX4ParameterGuard()
+        self.parameter_snapshot_path = None
+        self.parameter_snapshot = None
+        self.parameter_restore_verified = False
 
     def _uav_state_cb(self, msg):
         with self.lock:
@@ -164,23 +162,64 @@ class Version1Mission:
                    move_mode=int(move_mode), position=None if position is None else [round(v, 4) for v in position])
         return self.command_id
 
-    def params(self, label):
-        values = {}
+    def parameter_diagnostic(self, label):
         try:
-            rospy.wait_for_service("/mavros/param/get", timeout=5.0)
-            for name in CONTROL_PARAMS:
-                # MAVROS 1.20.1 ParamGet exposes only param_id; this is a
-                # read-only diagnostic service call.
-                response = self.param_get(param_id=name)
-                values[name] = {
-                    "success": bool(response.success),
-                    "integer": int(response.value.integer),
-                    "real": float(response.value.real),
-                }
-        except Exception as exc:  # diagnostic query must not alter the mission path
-            values["query_error"] = str(exc)
-        self.event("PARAM_SNAPSHOT", label=label, values=values)
+            values = self.parameter_guard.read_parameters(
+                tuple(self.parameter_snapshot["control_parameters"].keys()) +
+                tuple(self.parameter_snapshot["ekf_regression_parameters"].keys())
+            )
+        except ParameterGuardError as exc:
+            values = {"query_error": str(exc)}
+        self.event("PARAM_DIAGNOSTIC", label=label, values=values)
         return values
+
+    def verify_ekf_regression(self):
+        try:
+            observed = self.parameter_guard.read_parameters(
+                self.parameter_snapshot["ekf_regression_parameters"].keys()
+            )
+        except ParameterGuardError as exc:
+            raise MissionFailure("could not read EKF regression parameters: %s" % exc)
+        expected = self.parameter_snapshot["ekf_regression_parameters"]
+        unchanged = observed == expected
+        self.event("EKF_REGRESSION", expected=expected, observed=observed, unchanged=unchanged)
+        if not unchanged:
+            raise MissionFailure("EKF regression parameters changed during the mission")
+
+    def capture_parameter_baseline(self):
+        try:
+            self.parameter_snapshot_path, self.parameter_snapshot = self.parameter_guard.capture_snapshot()
+        except ParameterGuardError as exc:
+            raise MissionFailure("PX4 baseline snapshot failed before mission control: %s" % exc)
+        self.event(
+            "PARAM_SNAPSHOT_PERSISTED",
+            snapshot_path=str(self.parameter_snapshot_path),
+            control_values=self.parameter_snapshot["control_parameters"],
+            ekf_values=self.parameter_snapshot["ekf_regression_parameters"],
+        )
+
+    def restore_after_normal_completion(self):
+        if self.parameter_snapshot_path is None:
+            raise MissionFailure("no parameter snapshot exists for restoration")
+        try:
+            result_path, result = self.parameter_guard.restore_snapshot(self.parameter_snapshot_path)
+        except ParameterGuardError as exc:
+            raise MissionFailure(
+                "PX4 parameter restore could not start; manual recovery required: %s" % exc
+            )
+        self.event(
+            "PARAM_RESTORE_RESULT",
+            snapshot_path=str(self.parameter_snapshot_path),
+            result_path=str(result_path),
+            verified=bool(result["verified"]),
+            readback=result["readback"],
+        )
+        if not result["verified"]:
+            raise MissionFailure(
+                "PX4 parameter restore was not verified; run scripts/restore_px4_parameters.py "
+                "with snapshot %s" % self.parameter_snapshot_path
+            )
+        self.parameter_restore_verified = True
 
     def settle(self, label, goal, timeout_s):
         deadline = time.monotonic() + timeout_s
@@ -273,23 +312,6 @@ class Version1Mission:
             self.event("FAILSAFE_RECOVERY_LAND", reason=reason)
             self.publish_command(UAVCommand.Land, label="failure_recovery_land")
 
-    def run(self):
-        self.event("MISSION_START", takeoff_height=TAKEOFF_HEIGHT, horizontal_offset=OFFSET)
-        state, control, mavros, stop = self.wait_for(
-            "initial fused state",
-            lambda s, c, m, _stop: s is not None and c is not None and m is not None and
-            s.connected and not s.armed and s.odom_valid and s.location_source == UAVState.OPTICAL_FLOW and
-            c.pos_controller == UAVControlState.PX4_ORIGIN and not c.failsafe and m.connected,
-            20.0,
-        )
-        origin = self.pos(state)
-        self.event("ORIGIN_CAPTURED", origin=[round(v, 4) for v in origin],
-                   state=self.state_summary(state, control, mavros, stop))
-
-        self.wait_for("arming", lambda s, _c, _m, _stop: s is not None and s.armed, 35.0)
-        # Publish normal arming requests only until actual arm confirmation.
-        # The first request is emitted here so no arm occurs until all initial checks pass.
-
     def run_with_arming(self):
         # Request arming at a bounded rate; PX4 remains responsible for all health checks.
         deadline = time.monotonic() + 35.0
@@ -320,6 +342,9 @@ class Version1Mission:
         origin = self.pos(state)
         self.event("ORIGIN_CAPTURED", origin=[round(v, 4) for v in origin],
                    state=self.state_summary(state, control, mavros, stop))
+        # This must precede arming and COMMAND_CONTROL so it is the actual
+        # pre-Prometheus-control PX4 baseline, not a set of assumed defaults.
+        self.capture_parameter_baseline()
         self.run_with_arming()
 
         # Origin is intentionally the pre-command MAVROS/PX4 local pose, not FAST-LIO camera_init.
@@ -339,7 +364,7 @@ class Version1Mission:
         else:
             raise MissionFailure("COMMAND_CONTROL/OFFBOARD was not reached")
 
-        self.params("during_command_control_entry")
+        self.parameter_diagnostic("during_command_control_entry")
         takeoff_goal = (origin[0], origin[1], origin[2] + TAKEOFF_HEIGHT)
         self.publish_command(UAVCommand.Init_Pos_Hover, position=takeoff_goal, label="takeoff")
         self.settle("takeoff", takeoff_goal, 50.0)
@@ -358,8 +383,7 @@ class Version1Mission:
         self.settle("point_c", point_c, 40.0)
 
         self.land()
-        self.params("after_landing")
-        self.event("MISSION_COMPLETE")
+        self.event("MISSION_LANDED_DISARMED")
 
 
 def main():
@@ -367,13 +391,41 @@ def main():
     mission = Version1Mission()
     try:
         mission.execute()
+        mission.restore_after_normal_completion()
+        mission.parameter_diagnostic("after_verified_restore")
+        mission.verify_ekf_regression()
+        mission.event("MISSION_COMPLETE")
     except MissionFailure as exc:
         mission.event("MISSION_BLOCKED", reason=str(exc))
         mission.safe_land_after_failure(str(exc))
+        if mission.parameter_snapshot_path is not None and not mission.parameter_restore_verified:
+            mission.event(
+                "RESTORE_REQUIRED",
+                snapshot_path=str(mission.parameter_snapshot_path),
+                command="python3 /opt/prometheus-deployment/scripts/restore_px4_parameters.py --snapshot %s"
+                % mission.parameter_snapshot_path,
+            )
         sys.exit(1)
+    except KeyboardInterrupt:
+        mission.event("MISSION_INTERRUPTED")
+        if mission.parameter_snapshot_path is not None and not mission.parameter_restore_verified:
+            mission.event(
+                "RESTORE_REQUIRED",
+                snapshot_path=str(mission.parameter_snapshot_path),
+                command="python3 /opt/prometheus-deployment/scripts/restore_px4_parameters.py --snapshot %s"
+                % mission.parameter_snapshot_path,
+            )
+        sys.exit(130)
     except Exception as exc:
         mission.event("MISSION_EXCEPTION", reason=repr(exc))
         mission.safe_land_after_failure(repr(exc))
+        if mission.parameter_snapshot_path is not None and not mission.parameter_restore_verified:
+            mission.event(
+                "RESTORE_REQUIRED",
+                snapshot_path=str(mission.parameter_snapshot_path),
+                command="python3 /opt/prometheus-deployment/scripts/restore_px4_parameters.py --snapshot %s"
+                % mission.parameter_snapshot_path,
+            )
         raise
 
 

@@ -1,4 +1,4 @@
-<!-- Prepared only; do not launch until the separate runtime review approves it. -->
+<!-- Reuses the existing root MAVROS; this launch starts no MAVROS or localization node. -->
 <launch>
   <arg name="uav_id" default="1"/>
   <arg name="sim_mode" default="true"/>

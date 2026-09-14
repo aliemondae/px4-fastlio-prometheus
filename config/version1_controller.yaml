@@ -1,5 +1,5 @@
-# Prepared for the next runtime-review task only. This file is not launched.
-# It intentionally does not import a stock Prometheus controller YAML.
+# Validated for the bounded simulation mission. It intentionally does not
+# import a stock Prometheus controller YAML.
 uav_id: 1
 sim_mode: true
 
