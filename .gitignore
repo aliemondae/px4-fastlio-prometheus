@@ -1,0 +1,5 @@
+# Persistent catkin workspace (fully recreated by scripts/bootstrap_and_build.sh)
+workspace/
+
+# Local build records are retained in the durable top-level report instead.
+*.log

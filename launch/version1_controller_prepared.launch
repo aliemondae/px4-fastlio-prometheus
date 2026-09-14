@@ -1,0 +1,28 @@
+<!-- Prepared only; do not launch until the separate runtime review approves it. -->
+<launch>
+  <arg name="uav_id" default="1"/>
+  <arg name="sim_mode" default="true"/>
+  <arg name="config_file" default="/opt/prometheus-deployment/config/version1_controller.yaml"/>
+
+  <node pkg="prometheus_uav_control" type="uav_control_main"
+        name="uav_controller_node" output="screen">
+    <rosparam command="load" file="$(arg config_file)"/>
+    <param name="uav_id" value="$(arg uav_id)"/>
+    <param name="sim_mode" value="$(arg sim_mode)"/>
+
+    <!-- Explicit reuse of the one existing root MAVROS; no MAVROS node starts here. -->
+    <remap from="/uav1/mavros/state" to="/mavros/state"/>
+    <remap from="/uav1/mavros/local_position/pose" to="/mavros/local_position/pose"/>
+    <remap from="/uav1/mavros/local_position/velocity_local" to="/mavros/local_position/velocity_local"/>
+    <remap from="/uav1/mavros/imu/data" to="/mavros/imu/data"/>
+    <remap from="/uav1/mavros/cmd/arming" to="/mavros/cmd/arming"/>
+    <remap from="/uav1/mavros/set_mode" to="/mavros/set_mode"/>
+    <remap from="/uav1/mavros/setpoint_raw/local" to="/mavros/setpoint_raw/local"/>
+
+    <!-- Source constructs these clients; runtime review must address its remaining writes. -->
+    <remap from="/uav1/mavros/param/get" to="/mavros/param/get"/>
+    <remap from="/uav1/mavros/param/set" to="/mavros/param/set"/>
+
+    <!-- Intentionally absent: any /uav1/mavros/vision_pose/pose remap. -->
+  </node>
+</launch>
