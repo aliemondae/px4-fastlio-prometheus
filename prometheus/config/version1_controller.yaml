@@ -1,0 +1,12 @@
+# Validated for the bounded simulation mission. It intentionally does not
+# import a stock Prometheus controller YAML.
+uav_id: 1
+sim_mode: true
+
+control:
+  pos_controller: 0                 # PX4_ORIGIN
+  enable_external_control: false
+  location_source: 8                # OPTICAL_FLOW: no vision-pose timer
+
+enable_px4_params_load: false
+reboot_px4_set_reset_ekf: false

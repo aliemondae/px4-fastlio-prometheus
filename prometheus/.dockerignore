@@ -1,0 +1,7 @@
+.git/
+workspace/
+patches/
+docs/
+config/
+launch/
+*.md
