@@ -50,7 +50,8 @@ own terminal. Do not use broad `pkill` patterns.
 
 ```bash
 # HOST — Ubuntu 22.04
-cd ~/fastlio-px4-integration
+export PROJECT_ROOT=/path/to/your/consolidated-repository
+cd "$PROJECT_ROOT"
 ./scripts/deploy_gazebo_fastlio_assets.sh --check
 # Use --container when this bind mount is container-owned on the host.
 ./scripts/deploy_gazebo_fastlio_assets.sh --apply --container fastlio_dev
@@ -108,12 +109,12 @@ for a meaningful first FAST-LIO test.
 
 ```bash
 # HOST — Ubuntu 22.04, terminal C
-cd ~/fastlio-px4-integration
+cd "$PROJECT_ROOT"
 ./scripts/build_gz_sensor_exporter.sh
 
 cd ~/PX4-Autopilot/build/px4_sitl_default/rootfs
 source ./gz_env.sh
-export GZ_SIM_RESOURCE_PATH="$HOME/fastlio-px4-integration/gazebo_models:$HOME/fastlio-px4-integration/gazebo_worlds:${GZ_SIM_RESOURCE_PATH}"
+export GZ_SIM_RESOURCE_PATH="$PROJECT_ROOT/gazebo_models:$PROJECT_ROOT/gazebo_worlds:${GZ_SIM_RESOURCE_PATH}"
 export GZ_IP=127.0.0.1
 # 4001 selects the existing stock X500 airframe; PX4_SIM_MODEL selects the
 # project-owned Gazebo model deployed by the helper without editing PX4's
@@ -132,7 +133,7 @@ sensor, FAST-LIO, dynamic motion, and EKF fusion stages were runtime-verified.
 
 ```bash
 # HOST — Ubuntu 22.04, terminal D
-cd ~/fastlio-px4-integration
+cd "$PROJECT_ROOT"
 ./build/gazebo_bridge/gz_sensor_exporter \
   --world fastlio_test --model x500_fastlio_0 \
   --receiver-host 127.0.0.1 --receiver-port 19090

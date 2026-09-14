@@ -142,7 +142,7 @@ FAST-LIO container:
 
 ```bash
 export FASTLIO_WS=/root/catkin_ws  # adjust to the mounted FAST-LIO workspace
-export INTEGRATION_REPO=~/fastlio-px4-integration  # mount/copy this repository
+export INTEGRATION_REPO=/path/to/your/consolidated-repository
 source "$FASTLIO_WS/devel/setup.bash"
 roslaunch fast_lio mapping_marsim.launch rviz:=false
 python3 "$INTEGRATION_REPO/bridge/fastlio_to_mavros.py"

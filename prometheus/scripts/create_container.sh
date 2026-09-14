@@ -3,9 +3,12 @@
 set -euo pipefail
 
 container_name=prometheus_dev
-image_tag=prometheus-week3-noetic:5dcd8cfa
-deployment_root=/home/caozhihao/prometheus-week3-integration
-source_root=/home/caozhihao/src/Prometheus-week3-source
+image_tag=prometheus-mission-control-noetic:5dcd8cfa
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+deployment_root=$(cd -- "$script_dir/.." && pwd)
+source_root=${PROMETHEUS_SOURCE_ROOT:-"$HOME/src/Prometheus-week3-source"}
+
+test -d "$source_root"
 
 if docker container inspect "$container_name" >/dev/null 2>&1; then
   printf '%s already exists; refusing to replace it.\n' "$container_name" >&2

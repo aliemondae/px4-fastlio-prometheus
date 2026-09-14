@@ -1,123 +1,86 @@
-# Verified FAST-LIO2 → MAVROS → PX4 SITL estimator integration
+# PX4 FAST-LIO Simulation with Prometheus Mission Control
 
-This repository preserves an experimentally verified, **estimator-only**
-external-localization path for ROS 1 Noetic, FAST-LIO2, MAVROS 1.20.1, and PX4
-SITL. It intentionally contains only the integration bridge, two small
-upstream patches, and documentation—not copies of FAST-LIO, MARSIM, MAVROS, or
-PX4.
+This local project integrates a single-authoritative-state Gazebo Harmonic X500
+simulation with FAST-LIO external localization, PX4 EKF2, MAVROS, and
+Prometheus mission control. It is simulation-only; it does not claim any
+real-aircraft verification.
 
-> Status: PX4 EKF2 external-position and external-height fusion was verified
-> while unarmed. This is not a closed-loop PX4 flight simulation.
-
-The same result was clean-start reproduced on 2026-09-09. The bounded X/Y/Z
-measurements, direct PX4 aid-source evidence, source-of-truth workflow, and
-QGroundControl limitation are in [the Week 2 verification note](docs/WEEK2_VERIFICATION.md).
+## Architecture
 
 ```text
-MARSIM dynamics (authoritative LiDAR/IMU vehicle)
-  /quad_0/imu + /quad0_pcl_render_node/sensor_cloud
-                         |
-                         v
-                     FAST-LIO2
-                         | /Odometry (local initialized ENU/FLU pose)
-                         v
-          bridge/fastlio_to_mavros.py
-                         | /mavros/vision_pose/pose_cov
-                         v
-                       MAVROS
-                         | VISION_POSITION_ESTIMATE
-                         v
-                      PX4 EKF2
+MISSION PATH
+prometheus/scripts/version1_mission.py
+  → Prometheus UAVCommand / UAVSetup
+  → PX4_ORIGIN controller mode
+  → existing MAVROS instance
+  → PX4 SITL
+  → Gazebo Harmonic X500
+
+LOCALIZATION PATH
+Gazebo LiDAR + IMU
+  → FAST-LIO
+  → bridge/fastlio_to_mavros.py
+  → existing MAVROS /mavros/vision_pose/pose_cov
+  → PX4 EKF2
+
+STATE FEEDBACK PATH
+PX4 / MAVROS local state
+  → Prometheus UAV_estimator (location_source=8)
+  → /uav1/prometheus/state and control_state
+  → prometheus/scripts/version1_mission.py
 ```
 
-MAVROS, not the bridge, performs the ENU→NED and FLU→FRD conversion. The
-bridge sends pose plus FAST-LIO covariance and deliberately does not invent a
-velocity estimate or a static TF link.
+`PX4_ORIGIN` means Prometheus supplies higher-level mission commands while PX4
+retains native position control. Prometheus is therefore the mission/task
+manager, not a replacement flight controller. Its in-process `UAV_estimator`
+is configured to consume the existing fused MAVROS/PX4 state; it does not
+reinject FAST-LIO or publish a second vision stream. FAST-LIO remains the sole
+external-localization source, and only one MAVROS instance is used.
 
-## What was verified
-
-With GPS aiding disabled only for the isolated PX4 test (`EKF2_GPS_CTRL=0`), a
-MARSIM +X movement produced:
-
-| Stage | Position |
-|---|---|
-| MARSIM reference | `(1.000, 0.000, 1.000)` |
-| FAST-LIO local pose (ENU) | `(1.003, -0.017, 0.029)` |
-| PX4 `vehicle_visual_odometry` (NED) | `(-0.017, 1.003, -0.029)` |
-| PX4 `vehicle_odometry` (NED) | `(0.030, 1.010, 0.067)` |
-| MAVROS PX4 output (ENU) | `(1.010, 0.030, -0.050)` |
-
-PX4 evidence was `EV_POS=True`, `EV_HGT=True`,
-`estimator_aid_src_ev_pos.fused=True`, and
-`innovation_rejected=False`. See [the verification report](docs/FASTLIO_PX4_REPORT.md).
-
-## FAST-LIO repair
-
-The CPU Mid360 MARSIM path selected its MiniCF pattern and the live renderer
-published only **16 returns/scan** at roughly **6.1 Hz**. FAST-LIO subsequently
-diverged. `patches/marsim-renderer-pattern.patch` changes only the CPU Mid360
-block to the renderer's existing VLP32 pattern. The measured output became
-**47,589 points/scan**, and FAST-LIO tracked bounded X/Y/Z motion stably.
-
-`patches/fastlio-marsim-config.patch` disables the FAST-LIO configuration's
-unbounded single-PCD accumulation (`pcd_save_en: true`, `interval: -1`), which
-had caused a prior OOM. Rosbags are the bounded experiment record instead.
+Prometheus runs in its isolated ROS 1 Noetic container. PX4 SITL and Gazebo
+Harmonic remain on the host, while the existing FAST-LIO and MAVROS graph is
+reused. The bounded simulation mission (arm, command control, takeoff, route,
+interruption, landing, disarm) and PX4 parameter preservation have been
+verified.
 
 ## Repository layout
 
 ```text
-bridge/       Custom integration code; repository source of truth
-patches/      Minimal changes applied to upstream workspaces
-scripts/      Checked bridge deployment and bounded measurement probe
-docs/         Architecture, verification evidence, upstream and licensing notes
-reproduction/ Clean-shell commands and PX4 parameter restoration
+bridge/           FAST-LIO-to-MAVROS external-localization bridge
+gazebo_bridge/    Gazebo Harmonic sensor receiver and exporter source
+gazebo_models/    Project-owned X500 sensor model
+gazebo_worlds/    Project-owned simulation world
+config/ launch/   FAST-LIO and Gazebo integration configuration
+scripts/          Localization deployment and validation tools
+prometheus/       Isolated Prometheus mission-control integration
+docs/             Architecture, evidence, licensing, and provenance
+reproduction/     Functional validation guides
 ```
 
-## Requirements recorded for the verified run
+The pinned upstream Prometheus checkout is intentionally external and is not
+vendored here. By default `prometheus/scripts/create_container.sh` reads it
+from `$HOME/src/Prometheus-week3-source`; set `PROMETHEUS_SOURCE_ROOT` to use a
+different local checkout.
 
-- Ubuntu 22.04 host; Docker host-network ROS containers on Ubuntu 20.04
-- ROS 1 Noetic
-- FAST-LIO2 and MARSIM upstream workspaces (see [upstream record](docs/UPSTREAMS.md))
-- MAVROS 1.20.1
-- PX4 `v1.18.0-beta1-457-g0bdf8c2fb0`
-- PX4 SITL: `make px4_sitl gz_x500`
+## Reproduction guides
 
-The project is IPv4-only. In each clean ROS shell use:
+- [Localization-only validation](reproduction/gazebo-fastlio-closed-loop.md)
+  establishes the Gazebo, FAST-LIO, MAVROS, and PX4 EKF2 path without
+  Prometheus mission control.
+- [Prometheus mission-control validation](reproduction/prometheus-mission-control.md)
+  starts the isolated controller against that existing graph and runs the
+  bounded mission.
+- [Estimator-only reproduction](reproduction/estimator-only.md) retains the
+  earlier focused external-localization procedure and troubleshooting context.
 
-```bash
-export ROS_MASTER_URI=http://127.0.0.1:11311
-```
+Historical reports retain their original dates and learning-stage terminology
+where it conveys provenance. Current entry points use functional names.
 
-The verified MAVROS endpoint is `udp://:14540@127.0.0.1:14580`. It is valid
-only when MAVROS and PX4 share the host network namespace.
+## Safety and scope
 
-## Reproduce
-
-Apply the small patches to matching upstream trees and follow
-[reproduction/estimator-only.md](reproduction/estimator-only.md). The checked
-deployment command makes `bridge/fastlio_to_mavros.py` the source of truth for
-the bind-mounted catkin workspace. Large bags
-are evidence only and are not needed to reproduce the running system; their
-filenames, sizes, and checksums are in [docs/ARTIFACTS.md](docs/ARTIFACTS.md).
-
-## Limitations and next milestone
-
-MARSIM's cascade controller and PX4's `gz_x500` are independent dynamics
-systems. Feeding MARSIM FAST-LIO pose to PX4 proves estimator integration, not
-that PX4 controls the LiDAR vehicle. The next milestone is one authoritative
-vehicle state shared by PX4 actuator output, simulated IMU/LiDAR, FAST-LIO,
-and vehicle dynamics.
-
-QGroundControl is not primary fusion evidence. A final qualitative MAVLink
-Inspector display check agreed with the expected ENU→NED horizontal mapping;
-its unsynchronized visual Z/VZ values are not accuracy results and no
-screenshot was captured. PX4 uORB status and aid-source telemetry remain the
-fusion evidence; details are in the Week 2 note.
-
-## Upstream acknowledgements and licensing
-
-FAST-LIO and MARSIM local copies carry GPL-2.0 license files; PX4 is BSD-3.
-This repository does not redistribute those source trees. The bridge's original
-catkin package declared `license=TODO`; its public license must be selected by
-the repository owner before publication. Details are in
-[docs/UPSTREAMS.md](docs/UPSTREAMS.md) and [docs/LICENSING.md](docs/LICENSING.md).
+Use only the simulated vehicle and the recorded bounded procedures. Do not add
+a second MAVROS node, a second external-vision publisher, a replacement state
+source, or altered PX4 safety/failsafe settings. The mission parameter guard
+snapshots the actual pre-mission PX4 controller values, permits normal
+Prometheus control values while active, then restores and verifies the
+captured values after normal landing and disarm.

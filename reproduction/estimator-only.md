@@ -52,7 +52,8 @@ host workspace `~/ros1_fastlio_ws` is bind-mounted into `fastlio_dev` as
 Before launching, compare the deployed file without changing it:
 
 ```bash
-cd ~/fastlio-px4-integration
+export PROJECT_ROOT=/path/to/your/consolidated-repository
+cd "$PROJECT_ROOT"
 ./scripts/deploy_bridge.sh --check
 ```
 
@@ -221,7 +222,7 @@ changes parameters. Copy it to the already-running container and run a small
 test from the host:
 
 ```bash
-docker cp ~/fastlio-px4-integration/scripts/week2_motion_probe.py fastlio_dev:/tmp/week2_motion_probe.py
+docker cp "$PROJECT_ROOT/scripts/week2_motion_probe.py" fastlio_dev:/tmp/week2_motion_probe.py
 docker exec fastlio_dev bash -lc 'source /opt/ros/noetic/setup.bash; source /root/catkin_ws/devel/setup.bash; export ROS_MASTER_URI=http://127.0.0.1:11311; python3 /tmp/week2_motion_probe.py --goal 1 0 1 --settle-seconds 7 --sample-seconds 2'
 ```
 

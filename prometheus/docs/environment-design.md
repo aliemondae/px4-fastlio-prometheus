@@ -1,19 +1,20 @@
-# Week 3 minimal Prometheus build environment
+# Prometheus mission-control build environment
 
 Pinned upstream source: `/home/caozhihao/src/Prometheus-week3-source` at
 `5dcd8cfa764d558f3e15dcb88aa7d49e32c54cce`.
 
-`prometheus-week3-noetic` is built from Ubuntu 20.04 through
+`prometheus-mission-control-noetic` is built from Ubuntu 20.04 through
 `osrf/ros:noetic-desktop-full-focal`. `prometheus_dev` is the only container
 created by this deployment repository. It uses host networking for its future,
 separate ROS-graph client role but starts no ROS process as part of the build.
 
 Mount layout:
 
-- `/home/caozhihao/src/Prometheus-week3-source` → `/opt/prometheus-source:ro`
-- `/home/caozhihao/prometheus-week3-integration/workspace` →
+- `${PROMETHEUS_SOURCE_ROOT:-$HOME/src/Prometheus-week3-source}` →
+  `/opt/prometheus-source:ro`
+- `<repository-root>/prometheus/workspace` →
   `/root/prometheus_ws`
-- `/home/caozhihao/prometheus-week3-integration` →
+- `<repository-root>/prometheus` →
   `/opt/prometheus-deployment:ro`
 
 The build script copies only `Modules/common`, `Modules/communication`, and
