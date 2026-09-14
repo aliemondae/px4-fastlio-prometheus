@@ -6,7 +6,8 @@ container_name=prometheus_dev
 image_tag=prometheus-mission-control-noetic:5dcd8cfa
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 deployment_root=$(cd -- "$script_dir/.." && pwd)
-source_root=${PROMETHEUS_SOURCE_ROOT:-"$HOME/src/Prometheus-week3-source"}
+: "${PROMETHEUS_SOURCE_ROOT:?set PROMETHEUS_SOURCE_ROOT to the pinned upstream Prometheus checkout}"
+source_root=$PROMETHEUS_SOURCE_ROOT
 
 test -d "$source_root"
 

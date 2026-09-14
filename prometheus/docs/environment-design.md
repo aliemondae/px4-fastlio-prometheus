@@ -1,7 +1,8 @@
 # Prometheus mission-control build environment
 
-Pinned upstream source: `/home/caozhihao/src/Prometheus-week3-source` at
-`5dcd8cfa764d558f3e15dcb88aa7d49e32c54cce`.
+Pinned upstream source: the local checkout selected by
+`PROMETHEUS_SOURCE_ROOT`, at `5dcd8cfa764d558f3e15dcb88aa7d49e32c54cce` for
+the verified build.
 
 `prometheus-mission-control-noetic` is built from Ubuntu 20.04 through
 `osrf/ros:noetic-desktop-full-focal`. `prometheus_dev` is the only container
@@ -10,7 +11,7 @@ separate ROS-graph client role but starts no ROS process as part of the build.
 
 Mount layout:
 
-- `${PROMETHEUS_SOURCE_ROOT:-$HOME/src/Prometheus-week3-source}` →
+- `$PROMETHEUS_SOURCE_ROOT` →
   `/opt/prometheus-source:ro`
 - `<repository-root>/prometheus/workspace` →
   `/root/prometheus_ws`

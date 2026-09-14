@@ -387,7 +387,7 @@ class Version1Mission:
 
 
 def main():
-    rospy.init_node("week3_version1_mission", anonymous=False)
+    rospy.init_node("prometheus_version1_mission", anonymous=False)
     mission = Version1Mission()
     try:
         mission.execute()

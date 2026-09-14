@@ -65,7 +65,7 @@ def main():
     parser.add_argument("--sample-seconds", type=float, default=2.0)
     args = parser.parse_args()
 
-    rospy.init_node("week2_motion_probe", anonymous=True)
+    rospy.init_node("fastlio_motion_probe", anonymous=True)
     latest = {}
     samples = {name: [] for name in TOPICS}
     sample_stamps = {name: [] for name in TOPICS}

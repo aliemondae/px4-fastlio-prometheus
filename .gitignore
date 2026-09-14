@@ -24,6 +24,11 @@ artifacts/runtime/
 __pycache__/
 *.py[cod]
 *.so
+*.pid
+*.sock
+*.socket
+*.tmp
+runtime_records/
 *.swp
 *.swo
 *~

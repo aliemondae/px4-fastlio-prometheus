@@ -216,7 +216,7 @@ rosrun mavros mavparam set EKF2_GPS_CTRL 0
 ```
 
 Restore the recorded prior GPS setting when finished. The historic normal SITL
-value recorded by Week 2 was `7`, but do not assume that remains the current
+value recorded by an earlier validation was `7`, but do not assume that remains the current
 value.
 
 The runtime validation recorded pre-existing `EKF2_EV_CTRL=3` and
@@ -325,5 +325,5 @@ fake Gazebo-world-to-`camera_init` transform is required or provided.
 
 Stop only this experiment's foreground processes. Return to the known-good
 MARSIM path by following [estimator-only.md](estimator-only.md). The old
-`mapping_marsim.launch`, `marsim.yaml`, MARSIM patches, and Week 2 probe were
+`mapping_marsim.launch`, `marsim.yaml`, MARSIM patches, and the legacy MARSIM motion probe were
 not modified by this path.

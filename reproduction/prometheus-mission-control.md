@@ -11,7 +11,7 @@ external-vision bridge, and one root MAVROS node reused here.
 ```bash
 export PROJECT_ROOT=/path/to/your/consolidated-repository
 export PROMETHEUS_ROOT="$PROJECT_ROOT/prometheus"
-export PROMETHEUS_SOURCE_ROOT="$HOME/src/Prometheus-week3-source"
+export PROMETHEUS_SOURCE_ROOT=/path/to/your/pinned-prometheus-source
 
 test -d "$PROMETHEUS_SOURCE_ROOT/Modules/uav_control"
 docker build --tag prometheus-mission-control-noetic:5dcd8cfa \

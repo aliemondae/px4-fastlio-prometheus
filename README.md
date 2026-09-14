@@ -35,7 +35,8 @@ retains native position control. Prometheus is therefore the mission/task
 manager, not a replacement flight controller. Its in-process `UAV_estimator`
 is configured to consume the existing fused MAVROS/PX4 state; it does not
 reinject FAST-LIO or publish a second vision stream. FAST-LIO remains the sole
-external-localization source, and only one MAVROS instance is used.
+external-localization source, Gazebo ground truth is not used as a
+control/localization input, and only one MAVROS instance is used.
 
 Prometheus runs in its isolated ROS 1 Noetic container. PX4 SITL and Gazebo
 Harmonic remain on the host, while the existing FAST-LIO and MAVROS graph is
@@ -58,9 +59,8 @@ reproduction/     Functional validation guides
 ```
 
 The pinned upstream Prometheus checkout is intentionally external and is not
-vendored here. By default `prometheus/scripts/create_container.sh` reads it
-from `$HOME/src/Prometheus-week3-source`; set `PROMETHEUS_SOURCE_ROOT` to use a
-different local checkout.
+vendored here. Set `PROMETHEUS_SOURCE_ROOT` to that local checkout before
+running `prometheus/scripts/create_container.sh`.
 
 ## Reproduction guides
 

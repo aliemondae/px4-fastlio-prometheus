@@ -173,4 +173,4 @@ vehicle motion share one authoritative state.
 QGroundControl was deliberately not treated as fusion evidence in this initial
 run. The PX4 uORB flags, aid-source status, and numeric vehicle odometry above
 are the fusion evidence. A later qualitative display check is recorded in
-`docs/WEEK2_VERIFICATION.md`; it does not replace this quantitative evidence.
+`docs/FASTLIO_PX4_VERIFICATION.md`; it does not replace this quantitative evidence.

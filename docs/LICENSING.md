@@ -1,18 +1,21 @@
 # Licensing and publication notes
 
-This repository contains no upstream FAST-LIO, MARSIM, MAVROS, or PX4 source
-tree. It contains small textual patches, a custom bridge script, and original
-documentation.
+No project-level license is currently granted for this repository's original
+code and documentation. This is a publication choice, not a restriction on
+making the repository publicly visible. Anyone considering reuse should obtain
+permission from the repository owner unless a future project-level license says
+otherwise.
 
-- The locally inspected FAST-LIO and MARSIM trees each include GPL-2.0 license
-  text. Preserve their notices and comply with GPL-2.0 when distributing a
-  patched upstream tree.
-- The inspected PX4 tree is BSD-3-Clause. It is referenced only, not included.
-- MAVROS is referenced only; verify its license from the exact upstream source
-  when publishing a distribution that includes it.
-- The bridge originated in a local catkin package whose `package.xml` says
-  `license=TODO`. No license is granted for this repository yet. The owner
-  should choose a license and confirm authorship/provenance before making it
-  public.
+This repository does not vendor the FAST-LIO, MAVROS, PX4, Gazebo, or upstream
+Prometheus source trees. It contains project-owned integration code,
+configuration, textual patches, and documentation. Refer to the exact upstream
+revision and its own license for any third-party component; this project does
+not relicense those components or their associated names, marks, or notices.
 
-This is a publication-review item, not a substitute for legal advice.
+The repository's patches are not a substitute for distributing a patched
+upstream tree. If an upstream tree or derived binary is distributed, its
+applicable license obligations must be evaluated from that upstream source and
+revision. License provenance for all local upstream checkouts has not been
+independently re-audited here.
+
+This note is informational and is not legal advice.
