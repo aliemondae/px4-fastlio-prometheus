@@ -3,7 +3,7 @@
 
 This is intentionally separate from the passive measurement probe. It publishes
 MAVROS local-position setpoints to the PX4 instance controlling the project
-Gazebo model; it never talks to MARSIM and never uses Gazebo truth as an input.
+Gazebo model; it does not use Gazebo truth as an input.
 It is simulation-only tooling, not real-aircraft flight software.
 """
 import argparse

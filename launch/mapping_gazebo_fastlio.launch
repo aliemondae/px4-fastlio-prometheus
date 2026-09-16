@@ -1,5 +1,4 @@
 <launch>
-  <!-- Separate launch/configuration path; mapping_marsim.launch is unchanged. -->
   <arg name="rviz" default="false" />
   <rosparam command="load" file="$(find fast_lio)/config/fastlio_gazebo.yaml" />
 

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Check or explicitly deploy project-owned Gazebo FAST-LIO ROS assets.
-# The MARSIM configuration and launch files are deliberately not touched.
 set -euo pipefail
 
 usage() {

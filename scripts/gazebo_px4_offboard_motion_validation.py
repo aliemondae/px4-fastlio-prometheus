@@ -2,8 +2,7 @@
 """Bounded PX4/Gazebo OFFBOARD motion validation with unique measurements.
 
 This simulation-only tool commands the PX4 instance controlling the project
-Gazebo model.  It never contacts MARSIM and never supplies Gazebo ground truth
-to PX4.  Ground truth is subscribed only to compare its displacement with the
+Gazebo model. Ground truth is subscribed only to compare its displacement with the
 FAST-LIO-derived external-localization path.
 """
 import argparse
