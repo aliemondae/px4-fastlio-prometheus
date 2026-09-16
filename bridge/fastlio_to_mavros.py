@@ -13,9 +13,9 @@ PUB_TOPIC = "/mavros/vision_pose/pose_cov"
 
 
 def callback(msg):
-    # FAST-LIO camera_init is a local initialization frame, established in the
-    # MARSIM ENU-aligned sensor/body axes. Pose-only EV has no child frame ID;
-    # map identifies a local world pose, not an optical-camera frame.
+    # FAST-LIO camera_init is an initialized local-world frame. Pose-only EV
+    # has no child frame ID; map identifies a local world pose, not an
+    # optical-camera frame.
     out = PoseWithCovarianceStamped()
     out.header.stamp = msg.header.stamp
     out.header.frame_id = "map"

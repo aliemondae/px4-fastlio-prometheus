@@ -58,23 +58,28 @@ docs/             Architecture, evidence, licensing, and provenance
 reproduction/     Functional validation guides
 ```
 
-The pinned upstream Prometheus checkout is intentionally external and is not
-vendored here. Set `PROMETHEUS_SOURCE_ROOT` to that local checkout before
-running `prometheus/scripts/create_container.sh`.
+The pinned upstream FAST-LIO and Prometheus checkouts are intentionally
+external and are not vendored here. The repository provides the Docker,
+bootstrap, and workspace assets for `fastlio_dev`; set
+`PROMETHEUS_SOURCE_ROOT` before running `prometheus/scripts/create_container.sh`.
 
 ## Reproduction guides
 
+- [FAST-LIO container build and bootstrap](reproduction/fastlio-container.md)
+  creates a host-networked Ubuntu 20.04 / ROS Noetic `fastlio_dev` workspace
+  from this repository and pinned upstream sources.
 - [Localization-only validation](reproduction/gazebo-fastlio-closed-loop.md)
   establishes the Gazebo, FAST-LIO, MAVROS, and PX4 EKF2 path without
   Prometheus mission control.
 - [Prometheus mission-control validation](reproduction/prometheus-mission-control.md)
   starts the isolated controller against that existing graph and runs the
   bounded mission.
-- [Estimator-only reproduction](reproduction/estimator-only.md) retains the
-  earlier focused external-localization procedure and troubleshooting context.
+- [Validation summary](docs/VALIDATION.md) states the supported simulation
+  scope, evidence boundaries, and current validation status.
 
-Historical reports retain their original dates and learning-stage terminology
-where it conveys provenance. Current entry points use functional names.
+MARSIM is not required by, and is not part of, the primary reproduction path.
+Historical engineering notebooks are intentionally kept outside the public
+repository.
 
 ## Safety and scope
 

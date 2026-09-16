@@ -93,7 +93,6 @@ class Version1Mission:
     def wait_for(self, label, predicate, timeout_s, enforce_health=False):
         deadline = time.monotonic() + timeout_s
         rate = rospy.Rate(20)
-        last = None
         while not rospy.is_shutdown() and time.monotonic() < deadline:
             state, control, mavros, stop = self.snapshot()
             if state is not None and enforce_health:

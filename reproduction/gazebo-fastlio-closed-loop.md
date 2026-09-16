@@ -1,13 +1,12 @@
 # Gazebo FAST-LIO closed-loop reproduction
 
-> Status: the bounded PX4-controlled Gazebo motion and FAST-LIO → PX4 EKF2
-> fusion path is runtime-verified on branch `gazebo-fastlio-closed-loop`.
-> The existing MARSIM estimator-only path remains the verified fallback in
-> [estimator-only.md](estimator-only.md).
+> Status: a prior bounded PX4-controlled Gazebo motion and FAST-LIO → PX4 EKF2
+> fusion run was runtime-validated. Follow this guide to reproduce it; do not
+> interpret the recorded result as a new validation of a different host.
 
-This path uses one PX4-controlled Gazebo `x500_fastlio` model. MARSIM must not
-be launched for this experiment. ROS 1 Noetic remains inside `fastlio_dev`; the
-host runs Gazebo Harmonic and the Gazebo Transport 13 exporter.
+This path uses one PX4-controlled Gazebo `x500_fastlio` model. MARSIM is not
+part of this experiment. ROS 1 Noetic remains inside `fastlio_dev`; the host
+runs Gazebo Harmonic and the Gazebo Transport 13 exporter.
 
 ## Architecture
 
@@ -30,10 +29,10 @@ connect it to MAVROS or PX4.
 - PX4 revision `0bdf8c2fb015a536c8a36d3484aba46d733070bd` and its already-built
   `px4_sitl_default` target.
 - Host packages `gz-sim8`, `gz-transport13`, and `gz-msgs10`.
-- Existing host-network `fastlio_dev` container with ROS Noetic, FAST-LIO, and
-  MAVROS. This repository does not provision that container from zero.
-- No running MARSIM/FAST-LIO/MAVROS/PX4 experiment using the same ROS master,
-  MAVLink UDP ports, or Gazebo partition.
+- A host-network `fastlio_dev` container created and built with the
+  [FAST-LIO container guide](fastlio-container.md).
+- No other FAST-LIO/MAVROS/PX4 experiment using the same ROS master, MAVLink
+  UDP ports, or Gazebo partition.
 
 Before a new run, inspect rather than broadly killing processes:
 
@@ -46,20 +45,19 @@ docker exec fastlio_dev bash -lc "ps -eo pid=,etime=,args= | grep -E '[r]oscore|
 Stop only processes started for this experiment, normally with Ctrl+C in their
 own terminal. Do not use broad `pkill` patterns.
 
-## 1. Deploy project-owned ROS and world assets
+## 1. Deploy the project-owned Gazebo world and model
 
 ```bash
 # HOST — Ubuntu 22.04
 export PROJECT_ROOT=/path/to/your/consolidated-repository
+export PX4_ROOT=/path/to/PX4-Autopilot
 cd "$PROJECT_ROOT"
-./scripts/deploy_gazebo_fastlio_assets.sh --check
-# Use --container when this bind mount is container-owned on the host.
-./scripts/deploy_gazebo_fastlio_assets.sh --apply --container fastlio_dev
-./scripts/deploy_gazebo_fastlio_world.sh --check || true
-./scripts/deploy_gazebo_fastlio_world.sh --apply
+./scripts/deploy_gazebo_fastlio_world.sh --check --px4-dir "$PX4_ROOT" || true
+./scripts/deploy_gazebo_fastlio_world.sh --apply --px4-dir "$PX4_ROOT"
 ```
 
-`--apply` backs up an existing target before writing. It installs only:
+The FAST-LIO bootstrap already installs these project-owned ROS assets into its
+fresh workspace:
 
 ```text
 FAST_LIO/config/fastlio_gazebo.yaml
@@ -68,9 +66,9 @@ FAST_LIO/launch/gazebo_fastlio_sensor_tf.launch
 fastlio_px4_bridge/scripts/gazebo_ros1_receiver.py
 fastlio_px4_bridge/scripts/gazebo_fastlio_motion_probe.py
 fastlio_px4_bridge/scripts/gazebo_px4_offboard_step.py
+fastlio_px4_bridge/scripts/gazebo_px4_offboard_motion_validation.py
 ```
 
-It does not modify MARSIM files, `mapping_marsim.launch`, or `marsim.yaml`.
 The Gazebo asset helper copies only `gazebo_worlds/fastlio_test.sdf` and the
 project-owned `gazebo_models/x500_fastlio` directory into PX4's Gazebo resource
 directories, with backups if prior project assets exist. It never modifies
@@ -112,7 +110,7 @@ for a meaningful first FAST-LIO test.
 cd "$PROJECT_ROOT"
 ./scripts/build_gz_sensor_exporter.sh
 
-cd ~/PX4-Autopilot/build/px4_sitl_default/rootfs
+cd "$PX4_ROOT/build/px4_sitl_default/rootfs"
 source ./gz_env.sh
 export GZ_SIM_RESOURCE_PATH="$PROJECT_ROOT/gazebo_models:$PROJECT_ROOT/gazebo_worlds:${GZ_SIM_RESOURCE_PATH}"
 export GZ_IP=127.0.0.1
@@ -220,8 +218,8 @@ value recorded by an earlier validation was `7`, but do not assume that remains 
 value.
 
 The runtime validation recorded pre-existing `EKF2_EV_CTRL=3` and
-`EKF2_GPS_CTRL=0`, so it made no parameter change. See the runtime report for
-the direct ULog fusion evidence.
+`EKF2_GPS_CTRL=0`, so it made no parameter change. See the
+[validation summary](../docs/VALIDATION.md) for the recorded-evidence scope.
 
 Validate `vehicle_visual_odometry`, `estimator_status_flags`, and
 `estimator_aid_src_ev_pos`: external position/height control must be active,
@@ -237,8 +235,8 @@ not disable the data-link/preflight check to run this test.
 
 ```bash
 # HOST — Ubuntu 22.04, terminal I
-cd ~/Downloads
-./QGroundControl-x86_64.AppImage
+export QGC_APP=/path/to/QGroundControl-x86_64.AppImage
+"$QGC_APP"
 ```
 
 PX4's normal MAVLink instance sends to local UDP port `14550`; QGroundControl
@@ -248,7 +246,7 @@ troubleshooting fallback:
 
 ```bash
 # HOST — troubleshooting only
-QT_QPA_PLATFORM=xcb ./QGroundControl-x86_64.AppImage
+QT_QPA_PLATFORM=xcb "$QGC_APP"
 ```
 
 For this exact simulation test, confirm QGC remains running through the armed
@@ -257,8 +255,7 @@ interval. No PX4 parameter was changed to resolve the former arming rejection.
 ## 9. Motion and one-state validation
 
 Use a simulation-only PX4/Gazebo control method after a stable stationary test.
-Do not run MARSIM or publish `/goal`. Capture settled samples before and after
-each controlled motion:
+Capture settled samples before and after each controlled motion:
 
 ```bash
 # HOST → INSIDE fastlio_dev
@@ -275,7 +272,7 @@ the truth topic to PX4.
 For the reproducible bounded validation, use the project-owned runner. It
 captures each incoming message once, streams local-ENU setpoints at 20 Hz,
 confirms the reported `OFFBOARD` and armed states before moving, then requests
-normal `AUTO.LAND`. It neither contacts MARSIM nor consumes truth as an input:
+normal `AUTO.LAND`. It consumes no truth data as an input:
 
 ```bash
 # HOST → INSIDE fastlio_dev; simulation only
@@ -323,7 +320,6 @@ fake Gazebo-world-to-`camera_init` transform is required or provided.
 
 ## Rollback
 
-Stop only this experiment's foreground processes. Return to the known-good
-MARSIM path by following [estimator-only.md](estimator-only.md). The old
-`mapping_marsim.launch`, `marsim.yaml`, MARSIM patches, and the legacy MARSIM motion probe were
-not modified by this path.
+Stop only this experiment's foreground processes. Restore project-owned
+world/model assets from their timestamped backups only when needed. The
+FAST-LIO workspace can be discarded and recreated using the bootstrap guide.

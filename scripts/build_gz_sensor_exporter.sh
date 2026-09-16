@@ -8,6 +8,8 @@ OUTPUT_DIR="$REPO_ROOT/build/gazebo_bridge"
 OUTPUT="$OUTPUT_DIR/gz_sensor_exporter"
 
 mkdir -p "$OUTPUT_DIR"
+# pkg-config deliberately emits separate compiler/linker arguments here.
+# shellcheck disable=SC2046
 g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic "$SOURCE" \
   $(pkg-config --cflags --libs gz-transport13 gz-msgs10) \
   -o "$OUTPUT"
