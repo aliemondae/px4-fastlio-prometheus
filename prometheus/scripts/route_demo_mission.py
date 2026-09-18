@@ -18,6 +18,7 @@ from prometheus_msgs.msg import UAVCommand, UAVControlState, UAVSetup, UAVState
 from std_msgs.msg import Bool
 
 from px4_parameter_guard import PX4ParameterGuard, ParameterGuardError
+from task_guard import validate_task
 
 
 TAKEOFF_HEIGHT = 1.0
@@ -29,6 +30,14 @@ ROUTE_WAYPOINTS = [
     ("E", -0.60, -0.40, 1.00),
     ("F", 0.00, 0.00, 1.00)
 ]
+ROUTES = {"demo_route_v1": ROUTE_WAYPOINTS}
+TASK_REQUEST = {
+    "task_id": "task-001",
+    "route_id": "demo_route_v1",
+    "max_altitude": 1.3,
+    "max_speed": 1.0,
+    "approved": True,
+}
 INTERRUPTION_WAYPOINT = "C"
 POSITION_TOLERANCE = 0.18
 VELOCITY_TOLERANCE = 0.25
@@ -340,12 +349,20 @@ class Version1Mission:
     def execute(self):
         self.event("MISSION_START", takeoff_height=TAKEOFF_HEIGHT, waypoint_count=len(ROUTE_WAYPOINTS))
         state, control, mavros, stop = self.wait_for(
-            "initial fused state",
+            "initial vehicle state",
             lambda s, c, m, _stop: s is not None and c is not None and m is not None and
-            s.connected and not s.armed and s.odom_valid and s.location_source == UAVState.OPTICAL_FLOW and
-            c.pos_controller == UAVControlState.PX4_ORIGIN and not c.failsafe and m.connected,
-            20.0,
+            s.connected and not s.armed and s.location_source == UAVState.OPTICAL_FLOW and
+            c.pos_controller == UAVControlState.PX4_ORIGIN and m.connected, 20.0
         )
+
+        vehicle_state = {"connected": state.connected and mavros.connected,
+                         "odom_valid": state.odom_valid, "failsafe": control.failsafe}
+        validation = validate_task(TASK_REQUEST, vehicle_state, ROUTES)
+        self.event("TASK_VALIDATION", task_id=TASK_REQUEST["task_id"], route_id=TASK_REQUEST["route_id"],
+                   accepted=validation["accepted"], reason=validation["reason"])
+        if not validation["accepted"]:
+            raise MissionFailure(f"task rejected: {validation['reason']}")
+
         origin = self.pos(state)
         self.event("ORIGIN_CAPTURED", origin=[round(v, 4) for v in origin],
                    state=self.state_summary(state, control, mavros, stop))
@@ -376,7 +393,9 @@ class Version1Mission:
         self.publish_command(UAVCommand.Init_Pos_Hover, position=takeoff_goal, label="takeoff")
         self.settle("takeoff", takeoff_goal, 50.0)
 
-        for label, dx, dy, dz in ROUTE_WAYPOINTS:
+        route = ROUTES[TASK_REQUEST["route_id"]]
+
+        for label, dx, dy, dz in route:
             goal = (origin[0] + dx, origin[1] + dy, origin[2] + dz)
             point_label = f"point_{label.lower()}"
 

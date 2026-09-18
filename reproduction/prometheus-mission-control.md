@@ -47,14 +47,19 @@ source /root/prometheus_ws/devel/setup.bash
 roslaunch /opt/prometheus-deployment/launch/version1_controller_prepared.launch
 ```
 
-After it reports a healthy fused state, run the mission in another:
+After it reports a healthy fused state, keep QGroundControl running with its
+valid neutral MAVLink manual-control stream, then run the guarded route demo
+in another terminal:
 
 ```bash
 source /opt/ros/noetic/setup.bash
 source /root/prometheus_ws/devel/setup.bash
-python3 /opt/prometheus-deployment/scripts/version1_mission.py
+python3 /opt/prometheus-deployment/scripts/route_demo_mission.py
 ```
 
-The mission arms, takes off, follows its bounded route, interrupts to hover,
-lands, and disarms. It snapshots and restores PX4 controller parameters. If
-it reports `RESTORE_REQUIRED`, run the exact recovery command it prints.
+The demo validates its local structured task before arming or entering command
+control. It accepts only the validated route and speed profile, then follows a
+generic bounded six-waypoint route, performs its interruption hold, lands, and
+disarms. It snapshots and restores PX4 controller parameters. A rejected task
+does not arm; if a run reports `RESTORE_REQUIRED`, run the exact recovery
+command it prints.
